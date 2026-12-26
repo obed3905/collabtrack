@@ -839,13 +839,13 @@ async function onClick(event) {
   if (!button || button.matches("select")) return;
   const action = button.dataset.action;
   if (action === "login-as") {
-    if (action === "toggle-auth-mode") {
-  ui.authMode = ui.authMode === "register" ? "login" : "register";
-  ui.loginError = "";
-  render();
-  return;
-}
     signIn(button.dataset.email, button.dataset.password);
+    return;
+  }
+  if (action === "toggle-auth-mode") {
+    ui.authMode = ui.authMode === "register" ? "login" : "register";
+    ui.loginError = "";
+    render();
     return;
   }
   if (action === "goto") {
