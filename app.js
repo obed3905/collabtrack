@@ -7,6 +7,7 @@ const STATUSES = [
 
 const ui = {
   view: "overview",
+  authMode: "login",
   projectId: null,
   memberId: null,
   notice: null,
@@ -228,6 +229,7 @@ function goto(view) {
 }
 
 function renderLogin() {
+  const isRegister = ui.authMode === "register";
   return `
     <section class="login">
       <div class="login-story">
@@ -244,21 +246,35 @@ function renderLogin() {
         <p>Accounts, projects, and feedback are stored in the CollabTrack database.</p>
       </div>
       <div class="login-panel">
-        <form class="login-card stack" data-form="login">
-          <h2>Sign in</h2>
-          <p class="quiet">Use an admin account to run the workspace, or a member account to see assigned work and feedback.</p>
+        <form class="login-card stack" data-form="${isRegister ? "register" : "login"}">
+          <h2>${isRegister ? "Create account" : "Sign in"}</h2>
+          <p class="quiet">${
+            isRegister
+              ? "Create a member account to see assigned projects and feedback."
+              : "Use an admin account to run the workspace, or a member account to see assigned work and feedback."
+          }</p>
           ${ui.loginError ? `<p class="banner-error">${esc(ui.loginError)}</p>` : ""}
+          ${isRegister ? `
+            <label>Full name<input name="name" required maxlength="80" placeholder="Abena Sarkodie"></label>
+            <label>Title<input name="title" required maxlength="80" placeholder="Research assistant"></label>
+            <label>Department<input name="department" required maxlength="80" placeholder="Research"></label>
+          ` : ""}
           <label>Email<input name="email" type="email" autocomplete="username" required value="${esc(ui.loginEmail)}" placeholder="admin@collabtrack.app"></label>
-          <label>Password<input name="password" type="password" autocomplete="current-password" required placeholder="admin123"></label>
-          <button class="btn primary full" type="submit">Sign in</button>
-          <div class="demo-row">
-            <button class="btn ghost" type="button" data-action="login-as" data-email="admin@collabtrack.app" data-password="admin123">Enter as admin</button>
-            <button class="btn ghost" type="button" data-action="login-as" data-email="ama@collabtrack.app" data-password="member123">Enter as Ama</button>
-          </div>
-          <div class="creds">
-            <strong>Admin</strong> admin@collabtrack.app · admin123<br>
-            <strong>Members</strong> ama@, kofi@, efua@, yaw@ collabtrack.app · member123
-          </div>
+          <label>Password<input name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" required minlength="${isRegister ? "4" : "1"}" placeholder="${isRegister ? "At least 4 characters" : "admin123"}"></label>
+          <button class="btn primary full" type="submit">${isRegister ? "Create account" : "Sign in"}</button>
+          <button class="btn ghost full" type="button" data-action="toggle-auth-mode">${
+            isRegister ? "Already have an account? Sign in" : "Need an account? Create one"
+          }</button>
+          ${!isRegister ? `
+            <div class="demo-row">
+              <button class="btn ghost" type="button" data-action="login-as" data-email="admin@collabtrack.app" data-password="admin123">Enter as admin</button>
+              <button class="btn ghost" type="button" data-action="login-as" data-email="ama@collabtrack.app" data-password="member123">Enter as Ama</button>
+            </div>
+            <div class="creds">
+              <strong>Admin</strong> admin@collabtrack.app · admin123<br>
+              <strong>Members</strong> ama@, kofi@, efua@, yaw@ collabtrack.app · member123
+            </div>
+          ` : ""}
         </form>
       </div>
     </section>
@@ -823,6 +839,12 @@ async function onClick(event) {
   if (!button || button.matches("select")) return;
   const action = button.dataset.action;
   if (action === "login-as") {
+    if (action === "toggle-auth-mode") {
+  ui.authMode = ui.authMode === "register" ? "login" : "register";
+  ui.loginError = "";
+  render();
+  return;
+}
     signIn(button.dataset.email, button.dataset.password);
     return;
   }
@@ -916,6 +938,35 @@ async function onSubmit(event) {
     signIn(String(data.get("email") || "").trim(), String(data.get("password") || ""));
     return;
   }
+  if (kind === "register") {
+  const body = {
+    name: String(data.get("name") || "").trim(),
+    title: String(data.get("title") || "").trim(),
+    department: String(data.get("department") || "").trim(),
+    email: String(data.get("email") || "").trim(),
+    password: String(data.get("password") || ""),
+  };
+  if (!body.name || !body.title || !body.department || !body.email || body.password.length < 4) {
+    showFormError(form, "Fill in every field. Passwords need at least 4 characters.");
+    return;
+  }
+  try {
+    await api("/api/register", { method: "POST", body });
+    ui.loginError = "";
+    ui.loginEmail = "";
+    ui.authMode = "login";
+    ui.view = "overview";
+    await refresh();
+    notify("Account created.");
+  } catch (error) {
+    state = emptyState();
+    ui.loginError = error.message;
+    ui.loginEmail = body.email;
+    render();
+  }
+  return;
+}
+    
   if (!isAdmin()) return;
   busy = true;
   try {

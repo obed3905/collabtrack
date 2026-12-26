@@ -1,5 +1,6 @@
 """CollabTrack API. Run: python server.py"""
 
+import os
 import sqlite3
 import uuid
 from datetime import datetime, timedelta
@@ -15,7 +16,7 @@ PRIORITIES = {"low", "medium", "high"}
 
 app = Flask(__name__)
 app.secret_key = "collabtrack-local-dev-key"
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=bool(os.environ.get("RENDER")),)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -292,6 +293,39 @@ def login():
 def logout():
     session.clear()
     return jsonify(ok=True)
+
+@app.post("/api/register")
+def register():
+    data = request.get_json(silent=True) or {}
+    name, error = required_text(data, "name", 80, "Name")
+    if error:
+        return jsonify(error=error), 400
+    title, error = required_text(data, "title", 80, "Title")
+    if error:
+        return jsonify(error=error), 400
+    department, error = required_text(data, "department", 80, "Department")
+    if error:
+        return jsonify(error=error), 400
+    email = str(data.get("email") or "").strip().lower()
+    password = str(data.get("password") or "")
+    if "@" not in email or "." not in email.split("@")[-1]:
+        return jsonify(error="Enter a valid email."), 400
+    if len(password) < 4:
+        return jsonify(error="Passwords need at least 4 characters."), 400
+
+    connection = get_db()
+    if connection.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+        return jsonify(error="That email is already in use."), 400
+
+    user_id = new_id("user")
+    connection.execute(
+        "INSERT INTO users (id, name, email, password_hash, role, title, department) VALUES (?, ?, ?, ?, 'member', ?, ?)",
+        (user_id, name, email, generate_password_hash(password), title, department),
+    )
+    connection.commit()
+    session["user_id"] = user_id
+    row = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    return jsonify(user=public_user(row)), 201
 
 
 @app.get("/api/state")
@@ -612,3 +646,10 @@ if __name__ == "__main__":
     init_db()
     print("CollabTrack running at http://127.0.0.1:5055")
     app.run(host="127.0.0.1", port=5055, debug=False)
+
+init_db()
+
+if __name__ == "__main__":
+    print("CollabTrack running at http://127.0.0.1:5055")
+    app.run(host="127.0.0.1", port=5055, debug=False)
+
