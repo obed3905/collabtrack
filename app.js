@@ -266,14 +266,12 @@ function renderLogin() {
             isRegister ? "Already have an account? Sign in" : "Need an account? Create one"
           }</button>
           ${!isRegister ? `
-            <div class="demo-row">
-              <button class="btn ghost" type="button" data-action="login-as" data-email="admin@collabtrack.app" data-password="admin123">Enter as admin</button>
-              <button class="btn ghost" type="button" data-action="login-as" data-email="ama@collabtrack.app" data-password="member123">Enter as Ama</button>
-            </div>
-            <div class="creds">
-              <strong>Admin</strong> admin@collabtrack.app · admin123<br>
-              <strong>Members</strong> ama@, kofi@, efua@, yaw@ collabtrack.app · member123
-            </div>
+            <label>Account type
+             <select name="role">
+              <option value="member">Member (view assigned projects & feedback)</option>
+              <option value="admin">Admin (manage members, projects & feedback)</option>
+             </select>
+            </label>
           ` : ""}
         </form>
       </div>
@@ -945,6 +943,7 @@ async function onSubmit(event) {
     department: String(data.get("department") || "").trim(),
     email: String(data.get("email") || "").trim(),
     password: String(data.get("password") || ""),
+    role: String(data.get("role") || "member"),
   };
   if (!body.name || !body.title || !body.department || !body.email || body.password.length < 4) {
     showFormError(form, "Fill in every field. Passwords need at least 4 characters.");

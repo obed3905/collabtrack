@@ -308,6 +308,9 @@ def register():
         return jsonify(error=error), 400
     email = str(data.get("email") or "").strip().lower()
     password = str(data.get("password") or "")
+    role = str(data.get("role") or "member").strip().lower()
+    if role not in {"admin", "member"}:
+        return jsonify(error="Choose a valid account role."), 400
     if "@" not in email or "." not in email.split("@")[-1]:
         return jsonify(error="Enter a valid email."), 400
     if len(password) < 4:
@@ -319,14 +322,13 @@ def register():
 
     user_id = new_id("user")
     connection.execute(
-        "INSERT INTO users (id, name, email, password_hash, role, title, department) VALUES (?, ?, ?, ?, 'member', ?, ?)",
-        (user_id, name, email, generate_password_hash(password), title, department),
+        "INSERT INTO users (id, name, email, password_hash, role, title, department) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (user_id, name, email, generate_password_hash(password), role, title, department),
     )
     connection.commit()
     session["user_id"] = user_id
     row = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return jsonify(user=public_user(row)), 201
-
 
 @app.get("/api/state")
 def state():
