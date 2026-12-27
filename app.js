@@ -228,8 +228,14 @@ function goto(view) {
   render();
 }
 
+function navButton(id, label, badge = "") {
+  const active = ui.view === id || (id === "projects" && ui.view === "project") || (id === "members" && ui.view === "member");
+  return `<button class="side-link${active ? " active" : ""}" type="button" data-action="goto" data-view="${id}">${label}${badge}</button>`;
+}
 function renderLogin() {
-  const isRegister = ui.authMode === "register";
+  const isAdminSignup = ui.authMode === "register-admin";
+  const isRegister = ui.authMode !== "login";
+  const heading = isAdminSignup ? "Create admin account" : isRegister ? "Create member account" : "Sign in";
   return `
     <section class="login">
       <div class="login-story">
@@ -237,58 +243,35 @@ function renderLogin() {
         <div>
           <h1>Keep every project with the person doing the work.</h1>
           <p>Add members, hand them a project, follow the status, and leave feedback they can read when they sign in.</p>
-          <div class="story-points">
-            <div><span class="num">1</span><div><strong>Add the team</strong><span>Create a member account for each person on the work.</span></div></div>
-            <div><span class="num">2</span><div><strong>Assign the project</strong><span>Attach one or more members to each project.</span></div></div>
-            <div><span class="num">3</span><div><strong>Track and respond</strong><span>Update progress, then leave a rating and a note.</span></div></div>
-          </div>
         </div>
         <p>Accounts, projects, and feedback are stored in the CollabTrack database.</p>
       </div>
       <div class="login-panel">
         <form class="login-card stack" data-form="${isRegister ? "register" : "login"}">
-          <h2>${isRegister ? "Create account" : "Sign in"}</h2>
-          <p class="quiet">${
-            isRegister
-              ? "Create a member account to see assigned projects and feedback."
-              : "Use an admin account to run the workspace, or a member account to see assigned work and feedback."
-          }</p>
+          <h2>${heading}</h2>
           ${ui.loginError ? `<p class="banner-error">${esc(ui.loginError)}</p>` : ""}
           ${isRegister ? `
+            <input type="hidden" name="role" value="${isAdminSignup ? "admin" : "member"}">
+            ${isAdminSignup ? `<label>Admin code<input name="adminCode" type="password" required autocomplete="off"></label>` : ""}
             <label>Full name<input name="name" required maxlength="80" placeholder="Abena Sarkodie"></label>
             <label>Title<input name="title" required maxlength="80" placeholder="Research assistant"></label>
             <label>Department<input name="department" required maxlength="80" placeholder="Research"></label>
           ` : ""}
-          <label>Email<input name="email" type="email" autocomplete="username" required value="${esc(ui.loginEmail)}" placeholder="admin@collabtrack.app"></label>
+          <label>Email<input name="email" type="email" autocomplete="username" required value="${esc(ui.loginEmail)}" placeholder="you@example.com"></label>
           <label>Password
-           <div class="password-wrap">
-            <input name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" required minlength="${isRegister ? "4" : "1"}" placeholder="${isRegister ? "At least 4 characters" : "admin123"}">
-            <button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button>
-           </div>
+            <div class="password-wrap">
+              <input name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" required minlength="${isRegister ? "4" : "1"}">
+              <button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button>
+            </div>
           </label>
-          <button class="btn primary full" type="submit">${isRegister ? "Create account" : "Sign in"}</button>
-          <button class="btn ghost full" type="button" data-action="toggle-auth-mode">${
-            isRegister ? "Already have an account? Sign in" : "Need an account? Create one"
-          }</button>
-          ${!isRegister ? `
-            <label>Account type
-             <select name="role">
-              <option value="member">Member (view assigned projects & feedback)</option>
-              <option value="admin">Admin (manage members, projects & feedback)</option>
-             </select>
-            </label>
-          ` : ""}
+          <button class="btn primary full" type="submit">${isRegister ? heading : "Sign in"}</button>
+          <button class="btn ghost full" type="button" data-action="toggle-auth-mode">${isRegister ? "Already have an account? Sign in" : "Create a member account"}</button>
+          ${!isRegister ? `<button class="btn ghost full" type="button" data-action="show-admin-signup">Create an admin account</button>` : ""}
         </form>
       </div>
     </section>
   `;
 }
-
-function navButton(id, label, badge = "") {
-  const active = ui.view === id || (id === "projects" && ui.view === "project") || (id === "members" && ui.view === "member");
-  return `<button class="side-link${active ? " active" : ""}" type="button" data-action="goto" data-view="${id}">${label}${badge}</button>`;
-}
-
 function renderShell(content) {
   const user = sessionUser();
   const feedbackCount = user.role === "member"
@@ -845,8 +828,14 @@ async function onClick(event) {
     signIn(button.dataset.email, button.dataset.password);
     return;
   }
-  if (action === "toggle-auth-mode") {
-    ui.authMode = ui.authMode === "register" ? "login" : "register";
+    if (action === "toggle-auth-mode") {
+    ui.authMode = ui.authMode === "login" ? "register" : "login";
+    ui.loginError = "";
+    render();
+    return;
+  }
+  if (action === "show-admin-signup") {
+    ui.authMode = "register-admin";
     ui.loginError = "";
     render();
     return;
@@ -960,6 +949,7 @@ async function onSubmit(event) {
     email: String(data.get("email") || "").trim(),
     password: String(data.get("password") || ""),
     role: String(data.get("role") || "member"),
+    adminCode: String(data.get("adminCode") || ""),
   };
   if (!body.name || !body.title || !body.department || !body.email || body.password.length < 4) {
     showFormError(form, "Fill in every field. Passwords need at least 4 characters.");
