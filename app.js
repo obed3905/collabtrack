@@ -260,7 +260,12 @@ function renderLogin() {
             <label>Department<input name="department" required maxlength="80" placeholder="Research"></label>
           ` : ""}
           <label>Email<input name="email" type="email" autocomplete="username" required value="${esc(ui.loginEmail)}" placeholder="admin@collabtrack.app"></label>
-          <label>Password<input name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" required minlength="${isRegister ? "4" : "1"}" placeholder="${isRegister ? "At least 4 characters" : "admin123"}"></label>
+          <label>Password
+           <div class="password-wrap">
+            <input name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" required minlength="${isRegister ? "4" : "1"}" placeholder="${isRegister ? "At least 4 characters" : "admin123"}">
+            <button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button>
+           </div>
+          </label>
           <button class="btn primary full" type="submit">${isRegister ? "Create account" : "Sign in"}</button>
           <button class="btn ghost full" type="button" data-action="toggle-auth-mode">${
             isRegister ? "Already have an account? Sign in" : "Need an account? Create one"
@@ -844,6 +849,17 @@ async function onClick(event) {
     ui.authMode = ui.authMode === "register" ? "login" : "register";
     ui.loginError = "";
     render();
+    return;
+  }
+  if (action === "toggle-password") {
+    const wrap = button.closest(".password-wrap");
+    const input = wrap?.querySelector("input[name='password']");
+    if (!input) return;
+    const showing = input.type === "text";
+    input.type = showing ? "password" : "text";
+    button.textContent = showing ? "Show" : "Hide";
+    button.setAttribute("aria-pressed", String(!showing));
+    button.setAttribute("aria-label", showing ? "Show password" : "Hide password");
     return;
   }
   if (action === "goto") {
