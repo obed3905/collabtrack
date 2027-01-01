@@ -223,9 +223,6 @@ def init_db():
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.executescript(SCHEMA)
-    count = connection.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
-    if count == 0:
-        seed(connection)
     connection.close()
 
 
