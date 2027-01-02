@@ -1,6 +1,7 @@
 """CollabTrack API. Run: python server.py"""
 
 import os
+import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timedelta
@@ -26,7 +27,8 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('admin', 'member')),
   title TEXT NOT NULL,
-  department TEXT NOT NULL
+  department TEXT NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
@@ -53,6 +55,13 @@ CREATE TABLE IF NOT EXISTS feedback (
   rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
   message TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS password_resets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -93,6 +102,7 @@ def public_user(row):
         "role": row["role"],
         "title": row["title"],
         "department": row["department"],
+        "mustChangePassword": bool(row["must_change_password"]) if "must_change_password" in row.keys() else False,
     }
 
 
@@ -218,24 +228,46 @@ def seed(connection):
     connection.commit()
 
 
+def ensure_user_columns(connection):
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)")}
+    if "must_change_password" not in columns:
+        connection.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
+        connection.execute("UPDATE users SET must_change_password = 1 WHERE role = 'member'")
+        connection.commit()
+
+
 def init_db():
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.executescript(SCHEMA)
-    count = connection.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
-    if count == 0:
-        seed(connection)
+    ensure_user_columns(connection)
     connection.close()
 
 
 def reset_db():
     connection = get_db()
+    connection.execute("DELETE FROM password_resets")
     connection.execute("DELETE FROM feedback")
     connection.execute("DELETE FROM assignments")
     connection.execute("DELETE FROM projects")
     connection.execute("DELETE FROM users")
     seed(connection)
+
+
+def valid_email(email):
+    return "@" in email and "." in email.split("@")[-1]
+
+
+def issue_reset_code(connection, user_id):
+    connection.execute("UPDATE password_resets SET used = 1 WHERE user_id = ? AND used = 0", (user_id,))
+    code = f"{secrets.randbelow(1000000):06d}"
+    expires_at = (datetime.now() + timedelta(minutes=15)).isoformat(timespec="seconds")
+    connection.execute(
+        "INSERT INTO password_resets (id, user_id, code_hash, expires_at, used) VALUES (?, ?, ?, ?, 0)",
+        (new_id("reset"), user_id, generate_password_hash(code), expires_at),
+    )
+    return code
 
 
 def workspace_payload(user):
@@ -293,6 +325,88 @@ def login():
 def logout():
     session.clear()
     return jsonify(ok=True)
+
+
+@app.post("/api/forgot-password")
+def forgot_password():
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email") or "").strip().lower()
+    if not valid_email(email):
+        return jsonify(error="Enter a valid email."), 400
+    connection = get_db()
+    row = connection.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+    if row is None:
+        return jsonify(error="No CollabTrack account uses that email."), 404
+    code = issue_reset_code(connection, row["id"])
+    connection.commit()
+    payload = {
+        "ok": True,
+        "message": "A reset code was created. It expires in 15 minutes.",
+        "expiresInMinutes": 15,
+    }
+    if not os.environ.get("RENDER"):
+        payload["resetCode"] = code
+    return jsonify(payload)
+
+
+@app.post("/api/reset-password")
+def reset_password():
+    data = request.get_json(silent=True) or {}
+    email = str(data.get("email") or "").strip().lower()
+    code = str(data.get("code") or "").strip()
+    password = str(data.get("password") or "")
+    if not valid_email(email):
+        return jsonify(error="Enter a valid email."), 400
+    if len(code) != 6 or not code.isdigit():
+        return jsonify(error="Enter the 6-digit reset code."), 400
+    if len(password) < 4:
+        return jsonify(error="Passwords need at least 4 characters."), 400
+    connection = get_db()
+    user = connection.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    if user is None:
+        return jsonify(error="No CollabTrack account uses that email."), 404
+    reset = connection.execute(
+        """
+        SELECT * FROM password_resets
+        WHERE user_id = ? AND used = 0
+        ORDER BY expires_at DESC
+        LIMIT 1
+        """,
+        (user["id"],),
+    ).fetchone()
+    if reset is None or reset["expires_at"] < now_iso() or not check_password_hash(reset["code_hash"], code):
+        return jsonify(error="That reset code is invalid or has expired."), 400
+    connection.execute(
+        "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?",
+        (generate_password_hash(password), user["id"]),
+    )
+    connection.execute("UPDATE password_resets SET used = 1 WHERE user_id = ?", (user["id"],))
+    connection.commit()
+    return jsonify(ok=True, message="Password updated. Sign in with your new password.")
+
+
+@app.post("/api/change-password")
+def change_password():
+    user, error = require_user()
+    if error:
+        return error
+    data = request.get_json(silent=True) or {}
+    current_password = str(data.get("currentPassword") or "")
+    new_password = str(data.get("newPassword") or "")
+    if not check_password_hash(user["password_hash"], current_password):
+        return jsonify(error="The current password is incorrect."), 400
+    if len(new_password) < 4:
+        return jsonify(error="Passwords need at least 4 characters."), 400
+    if current_password == new_password:
+        return jsonify(error="Choose a new password that is different from the current one."), 400
+    connection = get_db()
+    connection.execute(
+        "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?",
+        (generate_password_hash(new_password), user["id"]),
+    )
+    connection.commit()
+    row = connection.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+    return jsonify(ok=True, user=public_user(row))
 
 @app.post("/api/register")
 def register():
@@ -374,7 +488,7 @@ def create_member():
         return jsonify(error="That email is already in use."), 400
     member_id = new_id("user")
     connection.execute(
-        "INSERT INTO users (id, name, email, password_hash, role, title, department) VALUES (?, ?, ?, ?, 'member', ?, ?)",
+        "INSERT INTO users (id, name, email, password_hash, role, title, department, must_change_password) VALUES (?, ?, ?, ?, 'member', ?, ?, 1)",
         (member_id, name, email, generate_password_hash(password), title, department),
     )
     connection.commit()
@@ -405,7 +519,7 @@ def update_member(member_id):
         return jsonify(error="Passwords need at least 4 characters."), 400
     if password:
         connection.execute(
-            "UPDATE users SET name = ?, title = ?, department = ?, password_hash = ? WHERE id = ?",
+            "UPDATE users SET name = ?, title = ?, department = ?, password_hash = ?, must_change_password = 1 WHERE id = ?",
             (name, title, department, generate_password_hash(password), member_id),
         )
     else:

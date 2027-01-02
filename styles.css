@@ -169,6 +169,24 @@ input:focus, select:focus, textarea:focus { border-color: #c48368; box-shadow: 0
   margin: 0;
   font-size: 0.92rem;
 }
+.banner-ok, .reset-code {
+  background: var(--forest-soft);
+  color: var(--forest);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.text-link {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  color: var(--accent-deep);
+  font-weight: 600;
+  padding: 0;
+}
+.text-link:hover { text-decoration: underline; }
 
 .shell { min-height: 100vh; display: grid; grid-template-columns: 260px 1fr; }
 .sidebar {

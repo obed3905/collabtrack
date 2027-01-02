@@ -18,7 +18,11 @@ const ui = {
   showMemberForm: false,
   showProjectForm: false,
   loginError: "",
+  loginNotice: "",
   loginEmail: "",
+  resetCode: "",
+  changingPassword: false,
+  passwordError: "",
   draftRating: 0,
 };
 
@@ -232,23 +236,82 @@ function navButton(id, label, badge = "") {
   const active = ui.view === id || (id === "projects" && ui.view === "project") || (id === "members" && ui.view === "member");
   return `<button class="side-link${active ? " active" : ""}" type="button" data-action="goto" data-view="${id}">${label}${badge}</button>`;
 }
+function loginStory() {
+  return `
+    <div class="login-story">
+      <div class="brand-lockup"><span class="mark">Ct</span><span class="brand-name">CollabTrack</span></div>
+      <div>
+        <h1>Keep every project with the person doing the work.</h1>
+        <p>Add members, hand them a project, follow the status, and leave feedback they can read when they sign in.</p>
+      </div>
+      <p>Accounts, projects, and feedback are stored in the CollabTrack database.</p>
+    </div>
+  `;
+}
+
+function passwordField(name, autocomplete, minlength = "1") {
+  return `
+    <div class="password-wrap">
+      <input name="${name}" type="password" autocomplete="${autocomplete}" required minlength="${minlength}">
+      <button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button>
+    </div>
+  `;
+}
+
+function renderForgotPassword() {
+  return `
+    <section class="login">
+      ${loginStory()}
+      <div class="login-panel">
+        <form class="login-card stack" data-form="forgot-password">
+          <h2>Forgot password</h2>
+          <p class="quiet">Enter the email on your account. CollabTrack will create a reset code you can use to choose a new password.</p>
+          ${ui.loginError ? `<p class="banner-error">${esc(ui.loginError)}</p>` : ""}
+          <label>Email<input name="email" type="email" autocomplete="username" required value="${esc(ui.loginEmail)}" placeholder="you@example.com"></label>
+          <button class="btn primary full" type="submit">Send reset code</button>
+          <button class="btn ghost full" type="button" data-action="show-login">Back to sign in</button>
+        </form>
+      </div>
+    </section>
+  `;
+}
+
+function renderResetPassword() {
+  return `
+    <section class="login">
+      ${loginStory()}
+      <div class="login-panel">
+        <form class="login-card stack" data-form="reset-password">
+          <h2>Set a new password</h2>
+          <p class="quiet">Enter the reset code and choose a new password. The code expires in 15 minutes.</p>
+          ${ui.loginError ? `<p class="banner-error">${esc(ui.loginError)}</p>` : ""}
+          ${ui.resetCode ? `<p class="reset-code">Your reset code is <strong>${esc(ui.resetCode)}</strong>. This local app has no email server, so the code is shown here.</p>` : ""}
+          <label>Email<input name="email" type="email" autocomplete="username" required value="${esc(ui.loginEmail)}" placeholder="you@example.com"></label>
+          <label>Reset code<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6" placeholder="6-digit code" value="${esc(ui.resetCode)}"></label>
+          <label>New password${passwordField("password", "new-password", "4")}</label>
+          <label>Confirm password${passwordField("confirmPassword", "new-password", "4")}</label>
+          <button class="btn primary full" type="submit">Update password</button>
+          <button class="btn ghost full" type="button" data-action="show-forgot-password">Request a new code</button>
+          <button class="btn ghost full" type="button" data-action="show-login">Back to sign in</button>
+        </form>
+      </div>
+    </section>
+  `;
+}
+
 function renderLogin() {
+  if (ui.authMode === "forgot") return renderForgotPassword();
+  if (ui.authMode === "reset") return renderResetPassword();
   const isAdminSignup = ui.authMode === "register-admin";
-  const isRegister = ui.authMode !== "login";
+  const isRegister = ui.authMode === "register" || isAdminSignup;
   const heading = isAdminSignup ? "Create admin account" : isRegister ? "Create member account" : "Sign in";
   return `
     <section class="login">
-      <div class="login-story">
-        <div class="brand-lockup"><span class="mark">Ct</span><span class="brand-name">CollabTrack</span></div>
-        <div>
-          <h1>Keep every project with the person doing the work.</h1>
-          <p>Add members, hand them a project, follow the status, and leave feedback they can read when they sign in.</p>
-        </div>
-        <p>Accounts, projects, and feedback are stored in the CollabTrack database.</p>
-      </div>
+      ${loginStory()}
       <div class="login-panel">
         <form class="login-card stack" data-form="${isRegister ? "register" : "login"}">
           <h2>${heading}</h2>
+          ${ui.loginNotice ? `<p class="banner-ok">${esc(ui.loginNotice)}</p>` : ""}
           ${ui.loginError ? `<p class="banner-error">${esc(ui.loginError)}</p>` : ""}
           ${isRegister ? `
             <input type="hidden" name="role" value="${isAdminSignup ? "admin" : "member"}">
@@ -259,11 +322,9 @@ function renderLogin() {
           ` : ""}
           <label>Email<input name="email" type="email" autocomplete="username" required value="${esc(ui.loginEmail)}" placeholder="you@example.com"></label>
           <label>Password
-            <div class="password-wrap">
-              <input name="password" type="password" autocomplete="${isRegister ? "new-password" : "current-password"}" required minlength="${isRegister ? "4" : "1"}">
-              <button class="password-toggle" type="button" data-action="toggle-password" aria-label="Show password" aria-pressed="false">Show</button>
-            </div>
+            ${passwordField("password", isRegister ? "new-password" : "current-password", isRegister ? "4" : "1")}
           </label>
+          ${!isRegister ? `<button class="text-link" type="button" data-action="show-forgot-password">Forgot password?</button>` : ""}
           <button class="btn primary full" type="submit">${isRegister ? heading : "Sign in"}</button>
           <button class="btn ghost full" type="button" data-action="toggle-auth-mode">${isRegister ? "Already have an account? Sign in" : "Create a member account"}</button>
           ${!isRegister ? `<button class="btn ghost full" type="button" data-action="show-admin-signup">Create an admin account</button>` : ""}
@@ -291,6 +352,7 @@ function renderShell(content) {
         <div class="sidebar-foot">
           <div class="who">${avatar(user.name)}<div><strong>${esc(user.name)}</strong><small>${esc(user.role === "admin" ? "Administrator" : user.title)}</small></div></div>
           ${user.role === "admin" ? `<button class="btn light" type="button" data-action="reset-data">Reset sample data</button>` : ""}
+          <button class="btn light" type="button" data-action="change-password">Change password</button>
           <button class="btn light" type="button" data-action="logout">Sign out</button>
         </div>
       </aside>
@@ -433,7 +495,7 @@ function renderMemberForm() {
       <div class="split" style="align-items:end">
         <button class="btn primary" type="submit">Save member</button>
       </div>
-      <p class="note" style="grid-column: 1 / -1">Share the email and password with them so they can sign in and read feedback.</p>
+      <p class="note" style="grid-column: 1 / -1">Share the email and temporary password with them. They will choose a new password the first time they sign in.</p>
     </form>
   `;
 }
@@ -763,11 +825,44 @@ function renderView() {
   return renderOverview();
 }
 
+function renderChangePassword(forced) {
+  const user = sessionUser();
+  return `
+    <section class="login">
+      ${loginStory()}
+      <div class="login-panel">
+        <form class="login-card stack" data-form="change-password">
+          <h2>${forced ? "Choose a new password" : "Change password"}</h2>
+          <p class="quiet">${forced
+            ? `${esc(user.name.split(" ")[0])}, your administrator gave you a temporary password. Choose a new one before you continue.`
+            : "Enter your current password, then choose a new one."}</p>
+          ${ui.passwordError ? `<p class="banner-error">${esc(ui.passwordError)}</p>` : ""}
+          <label>Current password${passwordField("currentPassword", "current-password")}</label>
+          <label>New password${passwordField("newPassword", "new-password", "4")}</label>
+          <label>Confirm password${passwordField("confirmPassword", "new-password", "4")}</label>
+          <button class="btn primary full" type="submit">Save password</button>
+          ${forced ? "" : `<button class="btn ghost full" type="button" data-action="cancel-change-password">Cancel</button>`}
+          <button class="btn ghost full" type="button" data-action="logout">Sign out</button>
+        </form>
+      </div>
+    </section>
+  `;
+}
+
 function render() {
   const root = document.getElementById("app");
   const user = sessionUser();
   document.title = user ? `${titleFor(ui.view)} · CollabTrack` : "CollabTrack";
-  root.innerHTML = user ? renderShell(renderView()) : renderLogin();
+  if (!user) {
+    root.innerHTML = renderLogin();
+    return;
+  }
+  if (user.mustChangePassword || ui.changingPassword) {
+    document.title = "Change password · CollabTrack";
+    root.innerHTML = renderChangePassword(Boolean(user.mustChangePassword));
+    return;
+  }
+  root.innerHTML = renderShell(renderView());
 }
 
 function titleFor(view) {
@@ -791,13 +886,16 @@ async function signIn(email, password) {
   try {
     await api("/api/login", { method: "POST", body: { email, password } });
     ui.loginError = "";
+    ui.loginNotice = "";
     ui.loginEmail = "";
+    ui.resetCode = "";
     ui.view = "overview";
     await refresh();
     render();
   } catch (error) {
     state = emptyState();
     ui.loginError = error.message;
+    ui.loginNotice = "";
     ui.loginEmail = email;
     render();
   }
@@ -831,18 +929,35 @@ async function onClick(event) {
     if (action === "toggle-auth-mode") {
     ui.authMode = ui.authMode === "login" ? "register" : "login";
     ui.loginError = "";
+    ui.loginNotice = "";
     render();
     return;
   }
   if (action === "show-admin-signup") {
     ui.authMode = "register-admin";
     ui.loginError = "";
+    ui.loginNotice = "";
+    render();
+    return;
+  }
+  if (action === "show-forgot-password") {
+    ui.authMode = "forgot";
+    ui.loginError = "";
+    ui.loginNotice = "";
+    ui.resetCode = "";
+    render();
+    return;
+  }
+  if (action === "show-login") {
+    ui.authMode = "login";
+    ui.loginError = "";
+    ui.resetCode = "";
     render();
     return;
   }
   if (action === "toggle-password") {
     const wrap = button.closest(".password-wrap");
-    const input = wrap?.querySelector("input[name='password']");
+    const input = wrap?.querySelector("input");
     if (!input) return;
     const showing = input.type === "text";
     input.type = showing ? "password" : "text";
@@ -860,6 +975,20 @@ async function onClick(event) {
     try { await api("/api/logout", { method: "POST" }); } catch { /* session is cleared locally either way */ }
     state = emptyState();
     ui.view = "overview";
+    ui.changingPassword = false;
+    ui.passwordError = "";
+    render();
+    return;
+  }
+  if (action === "change-password") {
+    ui.changingPassword = true;
+    ui.passwordError = "";
+    render();
+    return;
+  }
+  if (action === "cancel-change-password") {
+    ui.changingPassword = false;
+    ui.passwordError = "";
     render();
     return;
   }
@@ -939,6 +1068,85 @@ async function onSubmit(event) {
   const kind = form.dataset.form;
   if (kind === "login") {
     signIn(String(data.get("email") || "").trim(), String(data.get("password") || ""));
+    return;
+  }
+  if (kind === "forgot-password") {
+    const email = String(data.get("email") || "").trim();
+    try {
+      const result = await api("/api/forgot-password", { method: "POST", body: { email } });
+      ui.loginEmail = email;
+      ui.resetCode = result.resetCode || "";
+      if (!ui.resetCode) {
+        ui.loginError = "Ask an administrator to set a new password. Email reset is not available on this server.";
+        render();
+        return;
+      }
+      ui.loginError = "";
+      ui.authMode = "reset";
+      render();
+    } catch (error) {
+      ui.loginError = error.message;
+      ui.loginEmail = email;
+      render();
+    }
+    return;
+  }
+  if (kind === "reset-password") {
+    const email = String(data.get("email") || "").trim();
+    const code = String(data.get("code") || "").trim();
+    const password = String(data.get("password") || "");
+    const confirmPassword = String(data.get("confirmPassword") || "");
+    if (password.length < 4) {
+      ui.loginError = "Passwords need at least 4 characters.";
+      ui.loginEmail = email;
+      render();
+      return;
+    }
+    if (password !== confirmPassword) {
+      ui.loginError = "The new passwords do not match.";
+      ui.loginEmail = email;
+      render();
+      return;
+    }
+    try {
+      await api("/api/reset-password", { method: "POST", body: { email, code, password } });
+      ui.authMode = "login";
+      ui.loginEmail = email;
+      ui.loginError = "";
+      ui.loginNotice = "Password updated. Sign in with your new password.";
+      ui.resetCode = "";
+      render();
+    } catch (error) {
+      ui.loginError = error.message;
+      ui.loginEmail = email;
+      render();
+    }
+    return;
+  }
+  if (kind === "change-password") {
+    const currentPassword = String(data.get("currentPassword") || "");
+    const newPassword = String(data.get("newPassword") || "");
+    const confirmPassword = String(data.get("confirmPassword") || "");
+    if (newPassword.length < 4) {
+      ui.passwordError = "Passwords need at least 4 characters.";
+      render();
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      ui.passwordError = "The new passwords do not match.";
+      render();
+      return;
+    }
+    try {
+      const result = await api("/api/change-password", { method: "POST", body: { currentPassword, newPassword } });
+      if (state.currentUser) state.currentUser = result.user;
+      ui.changingPassword = false;
+      ui.passwordError = "";
+      await reload("Password updated.");
+    } catch (error) {
+      ui.passwordError = error.message;
+      render();
+    }
     return;
   }
   if (kind === "register") {
